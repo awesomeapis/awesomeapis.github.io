@@ -1,0 +1,65 @@
+name: Daily data refresh and static rebuild
+
+# SEO-friendly static publishing: all data is fetched here, at build time,
+# baked into fully pre-rendered HTML at the repo root, and committed once a
+# day. Pages never fetch content at runtime.
+#
+# Cron: 03:17 UTC daily — an off-peak minute (not :00, when GitHub's shared
+# runner queue is busiest) and outside the working day for the US/EU audience.
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily-data-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Sync data sources into data/
+        run: node scripts/sync-data.mjs
+
+      - name: Rebuild static HTML at the repo root
+        run: node scripts/build-site-root.mjs
+
+      - name: Verify the root output
+        env:
+          SITE_OUT_DIR: .
+          SITE_DATA_FILE: data/data.json
+        run: node scripts/verify-build.mjs
+
+      - name: Commit and push if anything changed
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add -A
+          # dist/ is the generator's staging directory, not the published site.
+          git reset -q -- dist 2>/dev/null || true
+
+          if git diff --cached --quiet; then
+            echo "No changes — nothing to commit."
+            exit 0
+          fi
+
+          DATE="$(date -u +%F)"
+          git commit -m "Daily data refresh ${DATE}"
+          git push

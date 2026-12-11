@@ -1,0 +1,39 @@
+# Awesome AI API
+
+> Awesome AI API (https://awesomeaiapi.github.io) is an independent, static ranking of 1,100 AI API relays, updated 2026-12-10. It compares monitored uptime, measured latency, model coverage, user ratings, payment methods, and refund/invoice policy. Source dataset and live per-relay profiles: hvoyai.com (https://www.hvoyai.com/en/).
+
+## Key facts
+
+- Relays ranked: 1,100
+- Data updated: 2026-12-10
+- Relays with monitored uptime: 121 (average 76.8%)
+- Median measured latency: 7.5 s
+- Relays at or above 99.5% uptime: 11
+- Relays with user ratings: 160
+- Explicit refund policy: 312; issue invoices: 267
+- Payment methods accepted: Alipay 384, WeChat Pay 286, bank transfer 135, USDT 116, credit card 93
+- Model families covered: 20
+- Top of the composite ranking: ToTokens, 云渡, Modelflare, 速蹬, SudoCode
+
+## Main pages
+
+- [AI API relay rankings](https://awesomeaiapi.github.io/): the full table of 1,100 relays with uptime, latency, models, ratings, payments, refund and invoice policy.
+- [Claude / Claude Code relays](https://awesomeaiapi.github.io/vendor/claude-code/): 95 relays that list Claude / Claude Code support, ranked and compared.
+- [OpenAI GPT relays](https://awesomeaiapi.github.io/vendor/openai-gpt/): 102 relays that list OpenAI GPT support, ranked and compared.
+- [Google Gemini relays](https://awesomeaiapi.github.io/vendor/gemini/): 81 relays that list Google Gemini support, ranked and compared.
+- [DeepSeek relays](https://awesomeaiapi.github.io/vendor/deepseek/): 81 relays that list DeepSeek support, ranked and compared.
+- [Zhipu GLM relays](https://awesomeaiapi.github.io/vendor/zhipu-glm/): 69 relays that list Zhipu GLM support, ranked and compared.
+- [Moonshot Kimi relays](https://awesomeaiapi.github.io/vendor/kimi/): 66 relays that list Moonshot Kimi support, ranked and compared.
+- [xAI Grok relays](https://awesomeaiapi.github.io/vendor/xai-grok/): 77 relays that list xAI Grok support, ranked and compared.
+- [MiniMax relays](https://awesomeaiapi.github.io/vendor/minimax/): 44 relays that list MiniMax support, ranked and compared.
+- [Alibaba Qwen relays](https://awesomeaiapi.github.io/vendor/alibaba-qwen/): 39 relays that list Alibaba Qwen support, ranked and compared.
+- [ByteDance Doubao relays](https://awesomeaiapi.github.io/vendor/bytedance-doubao/): 16 relays that list ByteDance Doubao support, ranked and compared.
+- [Xiaomi MiMo relays](https://awesomeaiapi.github.io/vendor/xiaomi/): 25 relays that list Xiaomi MiMo support, ranked and compared.
+- [Tencent Hunyuan relays](https://awesomeaiapi.github.io/vendor/tencent-hunyuan/): 21 relays that list Tencent Hunyuan support, ranked and compared.
+
+## Notes
+
+- Uptime and latency are periodic third-party samples, not continuous guarantees.
+- Missing metrics are left blank and are never scored as zero.
+- Rankings are independent; there is no paid placement.
+- Prices, policies and catalogues change without notice — confirm on the relay's own site before paying.
