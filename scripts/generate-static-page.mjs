@@ -1027,6 +1027,7 @@ function renderHome(sites, data) {
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="msvalidate.01" content="3F3A2BFC1FA1ACE91A81E2952DF2CA97" />
 ${renderHead({ title, description, canonical, keywords: HOME.keywords.join(", "), jsonLd, depth: 0 })}
     <script data-analytics="baidu-tongji">
     var _hmt = _hmt || [];
