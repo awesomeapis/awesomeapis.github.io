@@ -65,6 +65,10 @@ async function main() {
     copied.push(entry.name);
   }
 
+  // Keep the historic public /data.json endpoint in sync with the actual build input.
+  await cp(dataFile, path.join(projectRoot, "data.json"));
+  copied.push("data.json");
+
   process.stdout.write(
     `build-site-root: published ${copied.length} top-level entries at the repo root: ${copied.sort().join(", ")}\n`,
   );

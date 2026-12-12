@@ -214,9 +214,8 @@ implementation added on 2026-12-08.
 
 `.github/workflows/daily-update.yml` runs on:
 
-- **cron `17 3 * * *`** — 03:17 UTC daily. Off-peak (outside the US/EU working
-  day) and off the top of the hour, when GitHub's shared runner queue is busiest.
-- `workflow_dispatch` for manual runs.
+- **cron `47 0 * * *`** — 00:47 UTC daily (08:47 Beijing time). GitHub may queue runs.
+- `workflow_dispatch` for manual runs on `main`.
 
 Job steps, in order:
 
@@ -229,8 +228,11 @@ Job steps, in order:
    `SITE_DATA_FILE=data/data.json` — the existing independent checks run against
    the published root output.
 5. Commit and push **only if the working tree changed**, with the commit message
-   `Daily data refresh YYYY-MM-DD` (UTC date). `dist/` is excluded from the
-   commit; it is only the generator's staging directory.
+   `Daily data refresh YYYY-MM-DD` (UTC date). The root `data.json` mirrors
+   `data/data.json`. `dist/` is excluded from the commit.
+6. Package `dist/` with the public snapshots and verification files, deploy
+   via `actions/deploy-pages`, then check the live homepage date and relay count.
+   This does not rely on a second workflow being triggered by the bot's push.
 
 ### Where each data file comes from
 

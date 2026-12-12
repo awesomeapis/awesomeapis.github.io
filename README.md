@@ -1,9 +1,8 @@
 # Awesome AI API — static directory
 
-GitHub Pages serves the repository root. Edit `scripts/generate-static-page.mjs`
-or `scripts/assets/`, not the generated HTML, CSS or JS at the root. Node.js 22
-is used in CI. The default snapshot is `data/data.json` (not the older
-`data.json` at the root).
+Edit `scripts/generate-static-page.mjs` or `scripts/assets/`, not the generated
+HTML, CSS or JS at the root. Node.js 22 is used in CI. The build reads
+`data/data.json`; the root build mirrors it to the public `/data.json` URL.
 
 ## Local preview
 
@@ -40,6 +39,19 @@ node scripts/build-site-root.mjs
 SITE_OUT_DIR=. SITE_DATA_FILE=data/data.json node scripts/verify-build.mjs
 ```
 
-The daily workflow runs these commands at 03:17 UTC or on manual dispatch.
-It stages the root output, not `dist/`. Owner-supplied verification files are
-not generated. `NOTES.md` records the earlier design and historical baselines.
+## Daily publication
+
+`.github/workflows/daily-update.yml` is scheduled for **08:47 Beijing time**
+(00:47 UTC; GitHub may queue runs). Run it manually on `main` from Actions →
+Daily data refresh and Pages deployment → Run workflow if needed.
+
+The workflow rejects a snapshot older than the last root build, and warns if
+the upstream date is not today. After verification it commits changed snapshots
+and generated files to `main`. It then uploads `dist/` plus the public JSON
+files and verification files, and explicitly deploys via `actions/deploy-pages`.
+Deployment runs even without a new commit, so a failed deployment can be retried.
+The last step checks the public homepage's snapshot date and relay count.
+
+The repository must have Pages enabled and allow deployments from `main` to
+`github-pages`. The refresh job needs `contents: write`; only the deploy job
+needs `pages: write` and `id-token: write`. No personal token is required.
