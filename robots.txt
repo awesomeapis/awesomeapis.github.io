@@ -16,4 +16,4 @@ Allow: /
 User-agent: CCBot
 Allow: /
 
-Sitemap: https://awesomeaiapi.github.io/sitemap.xml
+Sitemap: https://awesomeapis.github.io/sitemap.xml

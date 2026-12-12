@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Builds the whole of dist/ for https://awesomeaiapi.github.io/ from
+// Builds the whole of dist/ for https://awesomeapis.github.io/ from
 // reference/data.json. Nothing in dist/ is hand-maintained: running
 //   node scripts/generate-static-page.mjs
 // deletes and rewrites the entire output directory.
@@ -29,7 +29,7 @@ const assetDirectory = path.join(scriptDirectory, "assets");
 // CONFIG — site
 // ===========================================================================
 const SITE = {
-  origin: "https://awesomeaiapi.github.io",
+  origin: "https://awesomeapis.github.io",
   name: "Awesome AI API",
   shortName: "Awesome AI API",
   tagline: "AI API relay rankings, monitored",
@@ -1576,7 +1576,7 @@ function buildOgImage() {
   <text x="80" y="150" fill="#6d7a90" font-family="monospace" font-size="22" letter-spacing="6">INDEPENDENT MONITORING</text>
   <text x="80" y="480" fill="#e8edf6" font-family="sans-serif" font-weight="800" font-size="72">AI API Relay Rankings</text>
   <text x="80" y="545" fill="#a7b3c7" font-family="sans-serif" font-size="30">Uptime · latency · model coverage · billing · refunds</text>
-  <text x="80" y="595" fill="#4ade9b" font-family="monospace" font-size="24">awesomeaiapi.github.io</text>
+  <text x="80" y="595" fill="#4ade9b" font-family="monospace" font-size="24">awesomeapis.github.io</text>
 </svg>
 `;
 }
@@ -1665,7 +1665,7 @@ async function main() {
   // Search-engine verification files are intentionally NOT generated.
   // TODO(deploy): add the real BingSiteAuth.xml and the Google HTML verification
   // file as extra entries in the `pages` map above (or write them here) once the
-  // verification codes are issued for https://awesomeaiapi.github.io/. Never
+  // verification codes are issued for https://awesomeapis.github.io/. Never
   // invent placeholder codes — a wrong code silently fails verification.
 
   const bytes = [...pages.values()].reduce((sum, content) => sum + Buffer.byteLength(content), 0);

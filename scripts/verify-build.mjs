@@ -14,7 +14,7 @@ const scriptDirectory = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(scriptDirectory, "..");
 // SITE_OUT_DIR lets the daily CI job verify the site at the repo root (".").
 const distDirectory = path.resolve(projectRoot, process.env.SITE_OUT_DIR || "dist");
-const origin = "https://awesomeaiapi.github.io";
+const origin = "https://awesomeapis.github.io";
 
 const failures = [];
 const notes = [];

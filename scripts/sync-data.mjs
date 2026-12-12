@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Daily data sync for https://awesomeaiapi.github.io/.
+// Daily data sync for https://awesomeapis.github.io/.
 //
 // Fetches every network data source the site is built from, validates the
 // shape, and writes the raw JSON under data/ in the repo:
@@ -33,7 +33,7 @@ const projectRoot = path.resolve(scriptDirectory, "..");
 
 const HTTP_TIMEOUT_MS = 60_000;
 const ATTEMPTS = 3;
-const USER_AGENT = "awesomeaiapi-daily-sync/1.0 (+https://awesomeaiapi.github.io/)";
+const USER_AGENT = "awesomeapis-daily-sync/1.0 (+https://awesomeapis.github.io/)";
 
 const OFFICIAL_PLAN_PRODUCTS = ["chatgpt", "claude", "gemini"];
 
