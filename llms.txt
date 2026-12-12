@@ -1,13 +1,13 @@
 # Awesome AI API
 
-> Awesome AI API (https://awesomeapis.github.io) is an independent, static ranking of 1,100 AI API relays, updated 2026-12-10. It compares monitored uptime, measured latency, model coverage, user ratings, payment methods, and refund/invoice policy. Source dataset and live per-relay profiles: hvoyai.com (https://www.hvoyai.com/en/).
+> Awesome AI API (https://awesomeapis.github.io) is a static directory of 1,100 AI API relays, updated 2026-12-10. It compares monitored uptime, measured latency, model coverage, user ratings, payment methods, and refund/invoice policy. Source dataset and live per-relay profiles: hvoyai.com (https://www.hvoyai.com/en/).
 
 ## Key facts
 
 - Relays ranked: 1,100
 - Data updated: 2026-12-10
 - Relays with monitored uptime: 121 (average 76.8%)
-- Median measured latency: 7.5 s
+- Median measured latency: 7.5 s (106 relays with samples)
 - Relays at or above 99.5% uptime: 11
 - Relays with user ratings: 160
 - Explicit refund policy: 312; issue invoices: 267
@@ -17,7 +17,7 @@
 
 ## Main pages
 
-- [AI API relay rankings](https://awesomeapis.github.io/): the full table of 1,100 relays with uptime, latency, models, ratings, payments, refund and invoice policy.
+- [AI API relay rankings](https://awesomeapis.github.io/): paginated directory of 1,100 relays with uptime, latency, models, ratings, payments, refund and invoice policy.
 - [Claude / Claude Code relays](https://awesomeapis.github.io/vendor/claude-code/): 95 relays that list Claude / Claude Code support, ranked and compared.
 - [OpenAI GPT relays](https://awesomeapis.github.io/vendor/openai-gpt/): 102 relays that list OpenAI GPT support, ranked and compared.
 - [Google Gemini relays](https://awesomeapis.github.io/vendor/gemini/): 81 relays that list Google Gemini support, ranked and compared.
@@ -31,9 +31,33 @@
 - [Xiaomi MiMo relays](https://awesomeapis.github.io/vendor/xiaomi/): 25 relays that list Xiaomi MiMo support, ranked and compared.
 - [Tencent Hunyuan relays](https://awesomeapis.github.io/vendor/tencent-hunyuan/): 21 relays that list Tencent Hunyuan support, ranked and compared.
 
+## Directory pages
+
+- [Ranks 51–100](https://awesomeapis.github.io/page/2/)
+- [Ranks 101–150](https://awesomeapis.github.io/page/3/)
+- [Ranks 151–200](https://awesomeapis.github.io/page/4/)
+- [Ranks 201–250](https://awesomeapis.github.io/page/5/)
+- [Ranks 251–300](https://awesomeapis.github.io/page/6/)
+- [Ranks 301–350](https://awesomeapis.github.io/page/7/)
+- [Ranks 351–400](https://awesomeapis.github.io/page/8/)
+- [Ranks 401–450](https://awesomeapis.github.io/page/9/)
+- [Ranks 451–500](https://awesomeapis.github.io/page/10/)
+- [Ranks 501–550](https://awesomeapis.github.io/page/11/)
+- [Ranks 551–600](https://awesomeapis.github.io/page/12/)
+- [Ranks 601–650](https://awesomeapis.github.io/page/13/)
+- [Ranks 651–700](https://awesomeapis.github.io/page/14/)
+- [Ranks 701–750](https://awesomeapis.github.io/page/15/)
+- [Ranks 751–800](https://awesomeapis.github.io/page/16/)
+- [Ranks 801–850](https://awesomeapis.github.io/page/17/)
+- [Ranks 851–900](https://awesomeapis.github.io/page/18/)
+- [Ranks 901–950](https://awesomeapis.github.io/page/19/)
+- [Ranks 951–1000](https://awesomeapis.github.io/page/20/)
+- [Ranks 1001–1050](https://awesomeapis.github.io/page/21/)
+- [Ranks 1051–1100](https://awesomeapis.github.io/page/22/)
+
 ## Notes
 
 - Uptime and latency are periodic third-party samples, not continuous guarantees.
-- Missing metrics are left blank and are never scored as zero.
-- Rankings are independent; there is no paid placement.
+- A dash indicates a missing measurement. Directory-only entries lack comparison data.
+- Order follows the source dataset. Missing measurements are not evidence of poor performance.
 - Prices, policies and catalogues change without notice — confirm on the relay's own site before paying.

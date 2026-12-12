@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Independent check of dist/ against reference/data.json and TASK.md rules.
+// Independent check of dist/ against data/data.json and TASK.md rules.
 // Run after `node scripts/generate-static-page.mjs`:
 //   node scripts/verify-build.mjs
 // Exits non-zero and prints every failure. No network access.
@@ -22,7 +22,7 @@ const fail = (message) => failures.push(message);
 
 const dataFile = process.env.SITE_DATA_FILE
   ? path.resolve(projectRoot, process.env.SITE_DATA_FILE)
-  : path.join(projectRoot, "reference", "data.json");
+  : path.join(projectRoot, "data", "data.json");
 const data = JSON.parse(await readFile(dataFile, "utf8"));
 const sites = data.sites;
 const updatedDate = (data.updatedDate || "").slice(0, 10);
@@ -112,7 +112,7 @@ function jsonLdBlocks(html) {
 // ---------------------------------------------------------------- required files
 const required = [
   "index.html", "sitemap.xml", "robots.txt", "favicon.svg", "styles.css",
-  "app.js", ".nojekyll", "og-image.svg",
+  "app.js", "ranking.js", "search-index.js", ".nojekyll", "og-image.svg",
   ...ACTIVE_VENDORS.map(([, slug]) => `vendor/${slug}/index.html`),
 ];
 for (const file of required) {
@@ -130,23 +130,42 @@ for (const [key, slug] of ABSENT_VENDORS) {
 const home = await read("index.html");
 
 // ---------------------------------------------------------------- data coverage
-const homeRows = rowCount(home);
-if (homeRows !== sites.length) fail(`home table has ${homeRows} rows, data.json has ${sites.length}`);
-else notes.push(`home table: ${homeRows} rows = data.json sites`);
-
-// English site => every per-station link must use the /en/sites/<slug>/ form,
-// and every brand link the /en/ home. The transform lives in scripts/hvoyai-url.mjs.
 const EN_STATION = /^https:\/\/www\.hvoyai\.com\/en\/sites\/[^/]+\/$/;
-const homeUrls = [...home.matchAll(/<a class="site-link" href="([^"]+)"/g)].map((m) => m[1]);
-if (homeUrls.length !== sites.length) fail(`home has ${homeUrls.length} relay links, expected ${sites.length}`);
-const badHomeUrls = homeUrls.filter((url) => !EN_STATION.test(url));
-if (badHomeUrls.length) fail(`${badHomeUrls.length} home relay links are not in the /en/sites/ form (e.g. ${badHomeUrls[0]})`);
-
-const datasetUrls = new Set(sites.map((site) => stationUrl(site.url)));
-const missingFromTable = [...datasetUrls].filter((url) => !home.includes(`href="${url}"`));
-if (missingFromTable.length) fail(`${missingFromTable.length} transformed dataset URLs absent from home table (e.g. ${missingFromTable[0]})`);
-const extraInTable = homeUrls.filter((url) => !datasetUrls.has(url));
-if (extraInTable.length) fail(`${extraInTable.length} table URLs not derived from data.json (e.g. ${extraInTable[0]})`);
+const pageSize = 50;
+const pageCount = Math.ceil(sites.length / pageSize);
+const rankingFile = n => n === 1 ? "index.html" : `page/${n}/index.html`;
+const sortedSites = sites.map((site, i) => ({ ...site, rank: Number(site.rank) || i + 1 }))
+  .sort((a, b) => a.rank - b.rank);
+const expectedUrls = sortedSites.map(site => stationUrl(site.url));
+if (new Set(expectedUrls).size !== sites.length) fail("duplicate relay URLs in the source snapshot");
+for (let n = 1; n <= pageCount; n++) {
+  const file = rankingFile(n);
+  if (!(await exists(file))) { fail(`missing ${file}`); continue; }
+  const html = await read(file);
+  const offset = (n - 1) * pageSize;
+  const expected = expectedUrls.slice(offset, offset + pageSize);
+  const urls = [...html.matchAll(/<a class="site-link" href="([^"]+)"/g)].map(m => m[1]);
+  const ranks = [...html.matchAll(/<span class="rank-number[^"]*">(\d+)<\/span>/g)].map(m => Number(m[1]));
+  if (rowCount(html) !== expected.length || urls.length !== expected.length || ranks.length !== expected.length
+    || expected.some((url, i) => url !== urls[i] || !EN_STATION.test(url) || ranks[i] !== offset + i + 1)) {
+    fail(`${file}: wrong relay count, rank or URL for this slice of data.json`);
+  }
+  const links = [...html.matchAll(/<a href="([^"]+)" rel="(prev|next)">/g)];
+  for (const [rel, target] of [["prev", n - 1], ["next", n + 1]]) {
+    const found = links.filter(m => m[2] === rel);
+    const needed = target >= 1 && target <= pageCount;
+    if (found.length !== (needed ? 2 : 0) || found.some(m =>
+      new URL(m[1], `${origin}/${file}`).pathname !== `/${rankingFile(target).replace("index.html", "")}`)) {
+      fail(`${file}: invalid ${rel} pagination links`);
+    }
+  }
+}
+const indexSource = await read("search-index.js");
+const searchIndex = JSON.parse(indexSource.match(/^export default (.+);$/m)?.[1] ?? "[]");
+if (searchIndex.length !== sites.length || searchIndex.some((row, i) => row[1] !== expectedUrls[i])) {
+  fail("cross-page search index does not match the directory");
+}
+notes.push(`directory: ${pageCount} pages covering ${sites.length} relays in order`);
 
 // ---------------------------------------------------------------- vendor pages
 for (const [key, slug] of ACTIVE_VENDORS) {
@@ -181,7 +200,7 @@ async function walk(relative) {
 // reference/ and the dist/ staging copy. When SITE_OUT_DIR points at the root,
 // scan only the artefacts the generator publishes there.
 const PUBLISHED_ENTRIES = [
-  "index.html", "vendor", "styles.css", "app.js", "favicon.svg",
+  "index.html", "page", "vendor", "styles.css", "app.js", "ranking.js", "search-index.js", "favicon.svg",
   "og-image.svg", "robots.txt", "sitemap.xml", "llms.txt", ".nojekyll",
 ];
 const scanRoots = path.resolve(distDirectory) === projectRoot ? PUBLISHED_ENTRIES : [""];
@@ -316,7 +335,7 @@ notes.push("JSON-LD parses on home and all vendor pages");
 // ---------------------------------------------------------------- sitemap / robots
 const sitemap = await read("sitemap.xml");
 const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
-if (locs.length !== 1 + ACTIVE_VENDORS.length) fail(`sitemap has ${locs.length} URLs, expected ${1 + ACTIVE_VENDORS.length}`);
+if (locs.length !== pageCount + ACTIVE_VENDORS.length) fail(`sitemap has ${locs.length} URLs, expected ${pageCount + ACTIVE_VENDORS.length}`);
 if (!locs.includes(`${origin}/`)) fail("sitemap missing home URL");
 for (const [, slug] of ACTIVE_VENDORS) {
   if (!locs.includes(`${origin}/vendor/${slug}/`)) fail(`sitemap missing vendor/${slug}/`);
@@ -433,9 +452,10 @@ await item("SEO-1", "Static pre-rendered HTML; content in initial HTML, no runti
       .filter((src) => /^(https?:)?\/\//.test(src));
     if (externalScripts.length) fail(`[SEO-1] ${file}: external script ${externalScripts[0]} (no runtime dependencies allowed)`);
   }
-  const app = await read("app.js");
-  if (/\bfetch\s*\(|XMLHttpRequest|import\s*\(/.test(app)) fail("[SEO-1] app.js performs runtime fetching");
-  if (/\.innerHTML\s*=/.test(app) && !/dataset/.test(app)) fail("[SEO-1] app.js builds content at runtime instead of enhancing it");
+  for (const script of ["app.js", "ranking.js"]) {
+    const source = await read(script);
+    if (/\bfetch\s*\(|XMLHttpRequest|import\s*\(/.test(source)) fail(`[SEO-1] ${script} performs runtime fetching`);
+  }
 });
 
 // ---- SEO 2: title/description/canonical/H1/headings/slugs ----------------
@@ -490,7 +510,7 @@ await item("SEO-3", "JSON-LD on every page: ItemList, FAQPage, BreadcrumbList, D
       continue;
     }
     const types = nodes.map((node) => node["@type"]);
-    const isRanking = file === "index.html" || file.startsWith("vendor/");
+    const isRanking = file === "index.html" || file.startsWith("page/") || file.startsWith("vendor/");
     if (isRanking && !types.includes("ItemList")) fail(`[SEO-3] ${file}: ranking page has no ItemList`);
     const hasFaqInHtml = /<details class="faq-item">/.test(html);
     if (hasFaqInHtml && !types.includes("FAQPage")) fail(`[SEO-3] ${file}: page has a FAQ but no FAQPage node`);
@@ -502,7 +522,13 @@ await item("SEO-3", "JSON-LD on every page: ItemList, FAQPage, BreadcrumbList, D
     for (const list of nodes.filter((node) => node["@type"] === "ItemList")) {
       const items = list.itemListElement || [];
       if (!items.length) fail(`[SEO-3] ${file}: ItemList is empty`);
-      if (items.some((entry, index) => entry.position !== index + 1)) {
+      const page = Number(file.match(/^page\/(\d+)\//)?.[1] || 1);
+      const offset = (page - 1) * pageSize;
+      const urls = [...html.matchAll(/<a class="site-link" href="([^"]+)"/g)].map(m => m[1]);
+      if (urls.length !== items.length || items.some((entry, i) => entry.url !== urls[i])) {
+        fail(`[SEO-3] ${file}: ItemList must match the visible relay links in order`);
+      }
+      if (items.some((entry, index) => entry.position !== offset + index + 1)) {
         fail(`[SEO-3] ${file}: ItemList positions are not sequential`);
       }
       if (Number.isFinite(list.numberOfItems) && list.numberOfItems !== items.length) {
@@ -586,8 +612,8 @@ await item("SEO-6", "Visible data-updated date on data pages + dateModified in J
 
 // ---- SEO 7: performance / mobile ------------------------------------------
 await item("SEO-7", "Light JS, no external assets, mobile-readable tables", async () => {
-  const app = await read("app.js");
-  if (Buffer.byteLength(app) > 30 * 1024) fail(`[SEO-7] app.js is ${(Buffer.byteLength(app) / 1024).toFixed(1)} KB (limit 30 KB)`);
+  const app = await read("app.js") + await read("ranking.js");
+  if (Buffer.byteLength(app) > 30 * 1024) fail(`[SEO-7] app.js + ranking.js are ${(Buffer.byteLength(app) / 1024).toFixed(1)} KB (limit 30 KB)`);
   for (const [file, html] of htmlByFile) {
     if (!/<meta name="viewport"/.test(html)) fail(`[SEO-7] ${file}: no mobile viewport meta`);
     const assetTags = [
@@ -641,8 +667,11 @@ await item("GEO-3", "Facts quotable: numbers with units, named source", async ()
     if (!file.endsWith("index.html")) continue;
     const text = textOf(html);
     if (!text.includes("hvoyai.com")) fail(`[GEO-3] ${file}: source hvoyai.com is not named`);
-    if (!/%/.test(text)) fail(`[GEO-3] ${file}: no percentage figures`);
-    if (!/(?:ms|s)\b/.test(text)) fail(`[GEO-3] ${file}: no latency figures with units`);
+    // Directory slices may legitimately contain no samples, including the last page.
+    const page = Number(file.match(/^page\/(\d+)\//)?.[1]);
+    const sample = page ? sortedSites.slice((page - 1) * pageSize, page * pageSize) : sites;
+    if (sample.some(s => s.uptime != null) && !/\d%/.test(text)) fail(`[GEO-3] ${file}: no percentage figures`);
+    if (sample.some(s => s.latencyMs != null) && !/\d (ms|s)\b/.test(text)) fail(`[GEO-3] ${file}: no latency figures with units`);
   }
 });
 
@@ -665,6 +694,10 @@ await item("GEO-5", "FAQ sections in question form, mirrored by FAQPage markup",
   for (const [file, html] of htmlByFile) {
     if (!file.endsWith("index.html")) continue;
     const questions = [...html.matchAll(/<summary>([\s\S]*?)<\/summary>/g)].map((m) => textOf(m[1]));
+    if (file.startsWith("page/")) {
+      if (questions.length || ldNodes(html).some(node => node["@type"] === "FAQPage")) fail(`[GEO-5] ${file}: repeated landing-page FAQ`);
+      continue;
+    }
     if (!questions.length) fail(`[GEO-5] ${file}: no FAQ questions`);
     for (const question of questions) {
       if (!question.trim().endsWith("?")) fail(`[GEO-5] ${file}: FAQ entry is not a question: "${question}"`);
@@ -701,8 +734,8 @@ await item("GEO-7", "Same fact reads identically across pages and llms.txt", asy
     if (!file.endsWith("index.html")) continue;
     const nodes = ldNodes(html);
     const list = nodes.find((node) => node["@type"] === "ItemList");
-    if (file === "index.html" && list && list.numberOfItems !== sites.length) {
-      fail(`[GEO-7] ${file}: ItemList numberOfItems ${list.numberOfItems} != ${sites.length}`);
+    if (list && list.numberOfItems !== rowCount(html)) {
+      fail(`[GEO-7] ${file}: ItemList numberOfItems ${list.numberOfItems} != ${rowCount(html)}`);
     }
     const dateModified = nodes.map((node) => node.dateModified).filter(Boolean);
     if (dateModified.some((value) => value !== updatedDate)) fail(`[GEO-7] ${file}: dateModified disagrees with ${updatedDate}`);
@@ -713,7 +746,7 @@ await item("GEO-7", "Same fact reads identically across pages and llms.txt", asy
 const totalBytes = (await Promise.all(allFiles.map(async (file) => (await stat(path.join(distDirectory, file))).size)))
   .reduce((sum, size) => sum + size, 0);
 
-console.log("Verified dist/ against reference/data.json and SEO-GEO-STANDARD.md");
+console.log("Verified dist/ against data/data.json and SEO-GEO-STANDARD.md");
 for (const note of notes) console.log(`  ok  ${note}`);
 console.log(`  ok  ${allFiles.length} files, ${(totalBytes / 1024 / 1024).toFixed(2)} MB total`);
 console.log("");

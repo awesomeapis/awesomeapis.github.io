@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Builds the whole of dist/ for https://awesomeapis.github.io/ from
-// reference/data.json. Nothing in dist/ is hand-maintained: running
+// data/data.json. Nothing in dist/ is hand-maintained: running
 //   node scripts/generate-static-page.mjs
 // deletes and rewrites the entire output directory.
 //
@@ -13,15 +13,15 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { escapeHtml, formatLatency, formatPercent, integerFormatter, paymentLabel, renderRow } from "./assets/ranking.js";
 import { HVOYAI_EN_ORIGIN, stationUrl } from "./hvoyai-url.mjs";
 
 const scriptDirectory = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(scriptDirectory, "..");
-// Daily CI builds pass SITE_DATA_FILE=data/data.json (the synced copy); local
-// builds keep using reference/data.json, so behaviour is unchanged.
+// Use the same snapshot in local builds and CI.
 const dataPath = process.env.SITE_DATA_FILE
   ? path.resolve(projectRoot, process.env.SITE_DATA_FILE)
-  : path.join(projectRoot, "reference", "data.json");
+  : path.join(projectRoot, "data", "data.json");
 const distDirectory = path.join(projectRoot, "dist");
 const assetDirectory = path.join(scriptDirectory, "assets");
 
@@ -39,7 +39,8 @@ const SITE = {
   // The dataset's own source. Every outbound site link points here.
   dataSourceName: "hvoyai.com",
   dataSourceUrl: HVOYAI_EN_ORIGIN,
-  cssVersion: "20261208-1",
+  cssVersion: "20261212-1",
+  pageSize: 50,
 };
 
 // ===========================================================================
@@ -49,7 +50,7 @@ const HOME = {
   title: "AI API Relay Rankings 2026 — {count} Relays Compared",
   // Filled with live numbers at build time where {x} placeholders appear.
   description:
-    "AI API relay rankings for 2026: compare {count} relays on monitored uptime, latency, model coverage, billing transparency, refunds and invoices. Independent data, updated {date}.",
+    "Browse {count} AI API relays by model, payment method and refund policy. Compare uptime for {uptimeCount} relays and latency for {latencyCount}. Updated {date}.",
   keywords: [
     "AI API relay",
     "AI API relay rankings",
@@ -64,12 +65,12 @@ const HOME = {
     "relay pricing",
     "AI API comparison",
   ],
-  kicker: "INDEPENDENT MONITORING",
+  kicker: "RELAY DIRECTORY",
   h1: "AI API Relay Rankings 2026",
   subtitle:
-    "{count} AI API relays compared on uptime, latency, model coverage and billing transparency.",
+    "{count} AI API relays listed. {uptimeCount} have uptime samples and {latencyCount} have latency measurements.",
   lede:
-    "An AI API relay sits between your code and a model vendor's official API. This page ranks every relay in the dataset — monitored uptime, measured latency, model count, user rating, payment methods, refund and invoice policy — so you can build a shortlist before you top up a balance. Profiles and live figures are maintained on hvoyai.com.",
+    "An AI API relay sits between your code and a model vendor's official API. Search the full directory or browse by model family to compare payment options, refunds and user ratings.",
   // -- what a relay is
   whatTitle: "What is an AI API relay?",
   whatParagraphs: [
@@ -117,15 +118,15 @@ const HOME = {
   faq: [
     {
       q: "How many AI API relays are ranked here?",
-      a: "The dataset currently lists {count} relays, last updated {date}. {uptimeCount} have monitored uptime, {latencyCount} have latency samples and {ratingCount} carry user ratings; the rest are listed with basic information and blank metrics, and are never scored as zero.",
+      a: "The dataset currently lists {count} relays, last updated {date}. {uptimeCount} have monitored uptime, {latencyCount} have latency samples and {ratingCount} carry user ratings; where a metric is missing, a dash or a directory-only note appears instead of a score.",
     },
     {
       q: "How is this AI API relay ranking built?",
-      a: "Ranking combines independent monitoring of each relay's endpoint with model-authenticity checks and the service information each relay publishes. There is no paid placement: a relay cannot buy a position. The full profiles and the live ranking are on hvoyai.com.",
+      a: "We display relays in the order supplied by hvoyai.com, not in order of speed or uptime. A dash means no measurement or model count was reported. Use the filters to compare services with the data you need.",
     },
     {
       q: "Is a relay faster or slower than the official API?",
-      a: "A relay adds one network hop, so it can never be faster than the same upstream — but the difference is usually small next to model latency. The bigger variance comes from which upstream channel the relay uses and whether it keeps your prompt cache warm. Median measured latency across relays with samples is {medianLatency}; only {highUptimeCount} relays stay at or above 99.5% uptime.",
+      a: "A relay adds a hop, but routing and load also affect response time. Test both paths with the same prompt from your own network. The bigger variance comes from which upstream channel the relay uses and whether it keeps your prompt cache warm. Median measured latency across relays with samples is {medianLatency}; only {highUptimeCount} relays stay at or above 99.5% uptime.",
     },
     {
       q: "Should I use an AI API relay or the official API?",
@@ -606,34 +607,6 @@ const VENDORS = [
 // ===========================================================================
 // Presentation helpers
 // ===========================================================================
-const numberFormatter = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
-const integerFormatter = new Intl.NumberFormat("en-US");
-
-const PAYMENT_LABELS = {
-  "支付宝": "Alipay",
-  "微信": "WeChat Pay",
-  "信用卡": "Credit card",
-  "对公转账": "Bank transfer",
-  USDT: "USDT",
-};
-
-const PAYMENT_KEYS = {
-  Alipay: "alipay",
-  "WeChat Pay": "wechat",
-  "Credit card": "card",
-  "Bank transfer": "bank",
-  USDT: "usdt",
-};
-
-function escapeHtml(value) {
-  return String(value ?? "")
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#039;");
-}
-
 function normalizeBoolean(value) {
   if (value === true || value === "yes" || value === 1) return true;
   if (value === false || value === "no" || value === 0) return false;
@@ -656,7 +629,7 @@ function normalizeSite(site, index) {
   return {
     rank: Number(site.rank) || index + 1,
     name: String(site.name || "Unnamed relay"),
-    url: String(site.url || "#"),
+    url: stationUrl(site.url),
     establishedDate: String(site.establishedDate || "").trim(),
     models,
     modelCount: Number.isFinite(modelCount) ? modelCount : models.length,
@@ -670,114 +643,12 @@ function normalizeSite(site, index) {
   };
 }
 
-function formatPercent(value) {
-  return Number.isFinite(value) ? `${numberFormatter.format(value)}%` : "—";
-}
-
-function formatLatency(value) {
-  if (!Number.isFinite(value)) return "—";
-  if (value >= 1000) return `${numberFormatter.format(value / 1000)} s`;
-  return `${Math.round(value)} ms`;
-}
-
 function formatDate(updatedDate) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(updatedDate || "")) return updatedDate || "latest snapshot";
   const [year, month, day] = updatedDate.split("-").map(Number);
   const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
     "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   return `${months[month - 1]} ${day}, ${year}`;
-}
-
-function qualityClass(type, value) {
-  if (!Number.isFinite(value)) return "medium";
-  if (type === "uptime") {
-    if (value >= 99.5) return "good";
-    if (value >= 97.5) return "medium";
-    return "poor";
-  }
-  if (value <= 5000) return "good";
-  if (value <= 7500) return "medium";
-  return "poor";
-}
-
-function paymentLabel(method) {
-  return PAYMENT_LABELS[method] || method;
-}
-
-function sitePaymentKeys(site) {
-  return site.paymentMethods.map((method) => PAYMENT_KEYS[paymentLabel(method)]).filter(Boolean).join(",");
-}
-
-function policyKeys(site) {
-  const keys = [];
-  if (site.supportsRefund === true) keys.push("refund");
-  if (site.supportsInvoice === true) keys.push("invoice");
-  return keys.join(",");
-}
-
-function policyStatus(value) {
-  if (value === true) return '<span class="policy-status policy-status--yes">Yes</span>';
-  if (value === false) return '<span class="policy-status policy-status--no">No</span>';
-  return '<span class="policy-status policy-status--unknown">Unconfirmed</span>';
-}
-
-function renderModelTags(models) {
-  if (!models.length) return '<span class="tag">No details</span>';
-  const visible = models.slice(0, 3).map((model) => `<span class="tag">${escapeHtml(model)}</span>`);
-  if (models.length > 3) visible.push(`<span class="tag tag--more">+${models.length - 3}</span>`);
-  return visible.join("");
-}
-
-function renderPaymentTags(paymentMethods) {
-  if (!paymentMethods.length) return '<span class="payment-tag">Not stated</span>';
-  return paymentMethods
-    .map((method) => `<span class="payment-tag">${escapeHtml(paymentLabel(method))}</span>`)
-    .join("");
-}
-
-function renderRating(site) {
-  if (!Number.isFinite(site.userRating)) {
-    return '<div class="rating-score"><strong>—</strong><span>★</span></div><span class="rating-caption">No rating yet</span>';
-  }
-  const count = Number.isFinite(site.ratingCount)
-    ? `${integerFormatter.format(site.ratingCount)} rating${site.ratingCount === 1 ? "" : "s"}`
-    : "rating count unknown";
-  return `<div class="rating-score"><strong>${site.userRating.toFixed(1)}</strong><span>★</span></div><span class="rating-caption">${escapeHtml(count)}</span>`;
-}
-
-function renderEstablishedDate(site) {
-  if (!site.establishedDate) return "";
-  return `<span class="site-established-date">since ${escapeHtml(site.establishedDate)}</span>`;
-}
-
-function renderRow(site, position, options = {}) {
-  const url = stationUrl(site.url);
-  const uptimeClass = qualityClass("uptime", site.uptime);
-  const latencyClass = qualityClass("latency", site.latencyMs);
-  const initial = Array.from(site.name.trim())[0] || "A";
-  const rankClass = position <= 3 ? ` rank-number--${position}` : "";
-  const uptimeWidth = Number.isFinite(site.uptime) ? Math.max(0, Math.min(100, site.uptime)) : 0;
-  const models = options.excludeModel
-    ? site.models.filter((model) => model !== options.excludeModel)
-    : site.models;
-  // Only the home table is enhanced by app.js, so only it carries sort/filter data.
-  const data = options.enhance === false
-    ? ""
-    : ` data-rank="${position}" data-uptime="${Number.isFinite(site.uptime) ? site.uptime : ""}"`
-      + ` data-latency="${Number.isFinite(site.latencyMs) ? site.latencyMs : ""}"`
-      + ` data-models="${site.modelCount}"`
-      + ` data-rating="${Number.isFinite(site.userRating) ? site.userRating.toFixed(1) : ""}"`
-      + ` data-payments="${escapeHtml(sitePaymentKeys(site))}" data-policy="${policyKeys(site)}"`;
-
-  return `<tr${data}>
-<td class="rank-cell"><span class="rank-number${rankClass}">${position}</span></td>
-<th class="site-cell" scope="row"><a class="site-link" href="${escapeHtml(url)}" target="_blank" rel="nofollow noopener"><span class="site-avatar">${escapeHtml(initial)}</span><span class="site-copy"><span class="site-name">${escapeHtml(site.name)}<span class="ext" aria-hidden="true">&#8599;</span></span>${renderEstablishedDate(site)}</span></a></th>
-<td class="quality-cell" data-label="Uptime / latency"><div class="quality-grid"><div class="quality-item"><span>Up</span><strong class="${uptimeClass}">${formatPercent(site.uptime)}</strong><span class="uptime-track ${uptimeClass}" aria-hidden="true"><i style="width:${uptimeWidth}%"></i></span></div><div class="quality-item"><span>Lat</span><strong class="${latencyClass}">${formatLatency(site.latencyMs)}</strong></div></div></td>
-<td class="models-cell" data-label="Models"><div class="model-headline"><strong>${integerFormatter.format(site.modelCount)}</strong><span>models</span></div><div class="tag-list">${renderModelTags(models)}</div></td>
-<td class="rating-cell" data-label="Rating">${renderRating(site)}</td>
-<td class="payment-cell" data-label="Payments"><div class="payment-list">${renderPaymentTags(site.paymentMethods)}</div></td>
-<td class="policy-cell" data-label="Refund / invoice"><div class="policy-list"><div class="policy-item"><span class="policy-label">Refund</span>${policyStatus(site.supportsRefund)}</div><div class="policy-item"><span class="policy-label">Invoice</span>${policyStatus(site.supportsInvoice)}</div></div></td>
-</tr>`;
 }
 
 function renderTableHeader(indent = "              ") {
@@ -794,6 +665,12 @@ ${indent}  </tr>
 ${indent}</thead>`;
 }
 
+function median(sorted) {
+  if (!sorted.length) return NaN;
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
 function buildCoverage(sites) {
   const measured = (key) => sites.filter((site) => Number.isFinite(site[key])).length;
   const uptimes = sites.map((site) => site.uptime).filter(Number.isFinite);
@@ -806,7 +683,7 @@ function buildCoverage(sites) {
     latencyMeasured: measured("latencyMs"),
     ratingMeasured: measured("userRating"),
     highUptime: uptimes.filter((value) => value >= 99.5).length,
-    medianLatency: latencies.length ? latencies[Math.floor(latencies.length / 2)] : NaN,
+    medianLatency: median(latencies),
     refundYes: sites.filter((site) => site.supportsRefund === true).length,
     invoiceYes: sites.filter((site) => site.supportsInvoice === true).length,
     alipay: paymentCount("Alipay"),
@@ -825,7 +702,7 @@ function buildFamilyStats(matches) {
     measuredUptime: uptimes.length,
     averageUptime: uptimes.length ? uptimes.reduce((sum, value) => sum + value, 0) / uptimes.length : NaN,
     highUptime: uptimes.filter((value) => value >= 99.5).length,
-    medianLatency: latencies.length ? latencies[Math.floor(latencies.length / 2)] : NaN,
+    medianLatency: median(latencies),
     fastest: latencies.length ? latencies[0] : NaN,
     refundYes: matches.filter((site) => site.supportsRefund === true).length,
     invoiceYes: matches.filter((site) => site.supportsInvoice === true).length,
@@ -892,7 +769,7 @@ function renderHeader(depth) {
     </header>`;
 }
 
-function renderFooter(depth, updatedDate) {
+function renderFooter(depth, updatedDate, withSearch = false) {
   const prefix = depth === 0 ? "." : "../..";
   return `    <footer class="site-footer">
       <div class="shell footer-inner">
@@ -909,7 +786,7 @@ function renderFooter(depth, updatedDate) {
         </div>
       </div>
     </footer>
-    <script src="${prefix}/app.js" defer></script>`;
+${withSearch ? `    <script type="module" src="${prefix}/app.js"></script>` : ""}`;
 }
 
 function renderFaq(items, indent = "            ") {
@@ -922,215 +799,31 @@ ${indent}</details>`).join("\n");
 // ===========================================================================
 // Home page
 // ===========================================================================
-function renderHome(sites, data) {
-  const updatedDate = (data.updatedDate || "").slice(0, 10);
-  const coverage = buildCoverage(sites);
-  const vendorFamilies = new Set(sites.flatMap((site) => site.models)).size;
-  const dateText = formatDate(updatedDate);
-  const values = {
-    ...coverage,
-    count: integerFormatter.format(coverage.total),
-    date: dateText,
-    medianLatency: formatLatency(coverage.medianLatency),
-    highUptimeCount: coverage.highUptime,
-    refundCount: coverage.refundYes,
-    invoiceCount: coverage.invoiceYes,
-    alipayCount: coverage.alipay,
-    wechatCount: coverage.wechat,
-    bankCount: coverage.bank,
-    usdtCount: coverage.usdt,
-    cardCount: coverage.card,
-    uptimeCount: coverage.uptimeMeasured,
-    latencyCount: coverage.latencyMeasured,
-    ratingCount: coverage.ratingMeasured,
-  };
+function rankingPath(page) {
+  return page === 1 ? "" : `page/${page}/`;
+}
 
-  const title = fillTemplate(HOME.title, values);
-  const description = fillTemplate(HOME.description, values);
-  const canonical = `${SITE.origin}/`;
-  const faq = HOME.faq.map((item) => ({
-    q: fillTemplate(item.q, values),
-    a: fillTemplate(item.a, values),
-  }));
-  const averageUptime = coverage.uptimeMeasured
-    ? sites.map((site) => site.uptime).filter(Number.isFinite).reduce((a, b) => a + b, 0) / coverage.uptimeMeasured
-    : NaN;
-  const snapshotYear = /^\d{4}/.test(updatedDate) ? updatedDate.slice(0, 4) : "";
+function renderPagination(page, pageCount, all = false) {
+  if (pageCount === 1) return "";
+  const prefix = page === 1 ? "./" : "../../";
+  const link = (n, label, rel = "") => `<a href="${prefix}${rankingPath(n)}#ranking"${rel ? ` rel="${rel}"` : ` aria-label="Page ${n}"${!all && n !== 1 && n !== pageCount ? ' class="nearby"' : ""}`}>${label}</a>`;
+  const parts = [];
+  if (page > 1) parts.push(link(page - 1, "Previous", "prev"));
+  for (let n = 1; n <= pageCount; n++) {
+    if (n === page) parts.push(`<span aria-current="page">${n}</span>`);
+    else if (all || n === 1 || n === pageCount || Math.abs(n - page) <= 1) parts.push(link(n, n));
+    else if (Math.abs(n - page) === 2) parts.push('<span aria-hidden="true">…</span>');
+  }
+  if (page < pageCount) parts.push(link(page + 1, "Next", "next"));
+  return `<nav class="pagination" aria-label="Ranking pages">${parts.join("")}</nav>`;
+}
 
-  const jsonLd = structuredDataScript({
-    "@context": "https://schema.org",
-    "@graph": [
-      {
-        "@type": "WebSite",
-        "@id": `${SITE.origin}/#website`,
-        url: `${SITE.origin}/`,
-        name: `${SITE.name} — AI API Relay Rankings`,
-        description: fillTemplate(HOME.description, values),
-        inLanguage: "en",
-      },
-      {
-        "@type": "CollectionPage",
-        "@id": `${SITE.origin}/#webpage`,
-        url: `${SITE.origin}/`,
-        name: title,
-        isPartOf: { "@id": `${SITE.origin}/#website` },
-        dateModified: updatedDate || data.generatedAt,
-        description: fillTemplate(HOME.description, values),
-        mainEntity: { "@id": `${SITE.origin}/#ranking-list` },
-        inLanguage: "en",
-      },
-      {
-        "@type": "ItemList",
-        "@id": `${SITE.origin}/#ranking-list`,
-        name: "AI API relay rankings",
-        numberOfItems: sites.length,
-        itemListOrder: "https://schema.org/ItemListOrderAscending",
-        // Position = place in the rank-sorted list (1..n), matching the visible
-        // table. Identical to upstream \`rank\` while it is contiguous, and still
-        // sequential if upstream ever has gaps or ties.
-        itemListElement: sites.map((site, index) => ({
-          "@type": "ListItem",
-          position: index + 1,
-          name: site.name,
-          url: stationUrl(site.url),
-        })),
-      },
-      {
-        "@type": "FAQPage",
-        "@id": `${SITE.origin}/#faq`,
-        isPartOf: { "@id": `${SITE.origin}/#webpage` },
-        inLanguage: "en",
-        mainEntity: faq.map((item) => ({
-          "@type": "Question",
-          name: item.q,
-          acceptedAnswer: { "@type": "Answer", text: item.a },
-        })),
-      },
-    ],
-  });
-
-  // Only link families that get a page: main() skips a family with no relays.
-  const vendorLinks = VENDORS.map((vendor) => ({
-    vendor,
-    count: sites.filter((site) => site.models.includes(vendor.key)).length,
-  }))
-    .filter(({ count }) => count > 0)
-    .map(({ vendor, count }) => `            <a href="./vendor/${vendor.slug}/">${escapeHtml(vendor.label)} <span>${count}</span></a>`)
-    .join("\n");
-
+function renderGuide(values, faq) {
   const pathRows = HOME.pathRows.map(([stage, happens, check]) => `                <tr><td>${escapeHtml(stage)}</td><td>${escapeHtml(happens)}</td><td>${escapeHtml(check)}</td></tr>`).join("\n");
   const pricingRows = HOME.pricingRows.map(([param, meaning, mistake]) => `                <tr><td>${escapeHtml(param)}</td><td>${escapeHtml(meaning)}</td><td>${escapeHtml(mistake)}</td></tr>`).join("\n");
   const criteria = HOME.criteria.map(([heading, body]) => `            <li><strong>${escapeHtml(heading)}.</strong> ${escapeHtml(body)}</li>`).join("\n");
 
-  return `<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="msvalidate.01" content="3F3A2BFC1FA1ACE91A81E2952DF2CA97" />
-${renderHead({ title, description, canonical, keywords: HOME.keywords.join(", "), jsonLd, depth: 0 })}
-    <script data-analytics="baidu-tongji">
-    var _hmt = _hmt || [];
-    (function() {
-      var hm = document.createElement("script");
-      hm.src = "https://hm.baidu.com/hm.js?811cf5d8935d1c46c0dbbf888b6c3b27";
-      var s = document.getElementsByTagName("script")[0];
-      s.parentNode.insertBefore(hm, s);
-    })();
-    </script>
-  </head>
-  <body>
-${renderHeader(0)}
-
-    <main id="main">
-      <section class="hero shell" aria-labelledby="page-title">
-        <div class="hero-copy">
-          <p class="kicker">${escapeHtml(HOME.kicker)} <span>· UPDATED ${escapeHtml(dateText.toUpperCase())}</span></p>
-          <h1 id="page-title">${escapeHtml(fillTemplate(HOME.h1, values))}</h1>
-          <p class="hero-subtitle">${escapeHtml(fillTemplate(HOME.subtitle, values))}</p>
-          <p class="hero-description">${escapeHtml(fillTemplate(HOME.lede, values))}</p>
-          <div class="hero-actions">
-            <a class="primary-action" href="${SITE.dataSourceUrl}" target="_blank" rel="noopener">Live full ranking on hvoyai.com ↗</a>
-            <a class="text-action" href="#ranking">Jump to the table</a>
-          </div>
-        </div>
-        <aside class="snapshot-card" aria-label="Dataset snapshot">
-          <div class="snapshot-card__top">
-            <span class="kicker">Snapshot</span>
-            <span class="status-pill"><i></i> Monitored</span>
-          </div>
-          <dl class="snapshot-grid">
-            <div><dt>Relays</dt><dd>${integerFormatter.format(coverage.total)}</dd></div>
-            <div><dt>Avg uptime</dt><dd>${formatPercent(averageUptime)}</dd></div>
-            <div><dt>Median latency</dt><dd>${formatLatency(coverage.medianLatency)}</dd></div>
-            <div><dt>Model families</dt><dd>${vendorFamilies}</dd></div>
-          </dl>
-          <div class="snapshot-card__footer"><span>Data updated</span><strong>${escapeHtml(updatedDate || "unknown")}</strong></div>
-        </aside>
-      </section>
-
-      <section class="ranking-section shell" id="ranking" aria-labelledby="ranking-title">
-        <div class="section-heading">
-          <div>
-            <p class="section-index">01 / Ranking</p>
-            <h2 id="ranking-title">AI API relay ranking${snapshotYear ? `, ${snapshotYear}` : ""}</h2>
-          </div>
-          <p id="result-summary" aria-live="polite">Showing ${integerFormatter.format(coverage.total)} / ${integerFormatter.format(coverage.total)} relays</p>
-        </div>
-
-        <div class="seo-ranking-summary">
-          <h3>${escapeHtml(dateText)} — what this list compares</h3>
-          <p>${integerFormatter.format(coverage.total)} AI API relays, ${coverage.uptimeMeasured} of them with monitored uptime (average ${formatPercent(averageUptime)}, ${coverage.highUptime} at or above 99.5%), median latency ${formatLatency(coverage.medianLatency)}, ${coverage.ratingMeasured} with user ratings, ${coverage.refundYes} with an explicit refund policy and ${coverage.invoiceYes} that issue invoices.</p>
-          <p>Leaders on the composite score: ${sites.slice(0, 3).map((site) => `<a href="${escapeHtml(stationUrl(site.url))}" rel="nofollow noopener" target="_blank">${escapeHtml(site.name)}</a>`).join(", ")}. Full profiles, live checks and pricing are maintained on <a href="${SITE.dataSourceUrl}" target="_blank" rel="noopener">hvoyai.com</a>.</p>
-        </div>
-
-        <div class="control-panel" id="ranking-controls" hidden>
-          <label><span class="control-label">Search</span><input id="search-input" type="search" placeholder="Relay, model or payment" autocomplete="off" /></label>
-          <label><span class="control-label">Sort</span><select id="sort-select">
-            <option value="rank">Rank</option>
-            <option value="uptime">Uptime</option>
-            <option value="latency">Latency</option>
-            <option value="models">Model count</option>
-            <option value="rating">Rating</option>
-          </select></label>
-          <label><span class="control-label">Payment</span><select id="payment-filter">
-            <option value="all">Any</option>
-            <option value="alipay">Alipay</option>
-            <option value="wechat">WeChat Pay</option>
-            <option value="card">Credit card</option>
-            <option value="bank">Bank transfer</option>
-            <option value="usdt">USDT</option>
-          </select></label>
-          <label><span class="control-label">Policy</span><select id="policy-filter">
-            <option value="all">Any</option>
-            <option value="refund">Refund</option>
-            <option value="invoice">Invoice</option>
-          </select></label>
-          <button class="reset-button" id="reset-button" type="button">Reset</button>
-        </div>
-        <div class="table-state" id="empty-state" hidden>No relay matches those filters. <button class="reset-button" type="button" onclick="document.getElementById('reset-button').click()">Reset</button></div>
-
-        <div class="table-shell">
-          <div class="table-scroll">
-            <table>
-              <caption class="table-caption">AI API relay ranking — uptime, latency, model count, user rating, payment methods and refund/invoice policy. Data updated ${escapeHtml(updatedDate)}; ${integerFormatter.format(coverage.total)} relays.</caption>
-${renderTableHeader()}
-              <tbody id="ranking-body">
-${sites.map((site, index) => renderRow(site, index + 1)).join("\n")}
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <p class="data-note">Rank follows the composite order in the dataset; uptime and latency are periodic third-party samples and differ from what you will see from your own network. Blank metrics mean no monitoring data was available — they are not scored as zero. Updated ${escapeHtml(updatedDate)}.</p>
-
-        <div class="source-banner">
-          <p><strong>This table is a snapshot.</strong> The live ranking, per-relay profiles, pricing notes and fresh monitoring runs are on hvoyai.com, the source of this dataset.</p>
-          <a class="primary-action" href="${SITE.dataSourceUrl}" target="_blank" rel="noopener">Open the live ranking ↗</a>
-        </div>
-      </section>
-
-      <section class="explainer-section shell" id="what-is" aria-labelledby="what-title">
+  return `      <section class="explainer-section shell" id="what-is" aria-labelledby="what-title">
         <div class="section-heading">
           <div>
             <p class="section-index">02 / Background</p>
@@ -1189,13 +882,6 @@ ${pricingRows}
 ${criteria}
         </ol>
 
-        <div class="vendor-links">
-          <h3>Browse by model family</h3>
-          <p>Each family page ranks only the relays that serve it, with the family-specific pitfalls that matter when you actually use that model.</p>
-          <div class="vendor-link-list">
-${vendorLinks}
-          </div>
-        </div>
       </section>
 
       <section class="guide-section shell" aria-labelledby="faq-title">
@@ -1212,9 +898,237 @@ ${renderFaq(faq)}
         </div>
         <p class="data-note">${escapeHtml(HOME.disclaimer)}</p>
       </section>
-    </main>
+`;
+}
 
-${renderFooter(0, updatedDate)}
+function renderRankingPage({ sites, updatedDate, coverage, vendorFamilies, averageUptime, pageCount }, page) {
+  const first = page === 1;
+  const depth = first ? 0 : 1;
+  const offset = (page - 1) * SITE.pageSize;
+  const rows = sites.slice(offset, offset + SITE.pageSize);
+  const range = `${integerFormatter.format(offset + 1)}–${integerFormatter.format(offset + rows.length)}`;
+  const samples = buildCoverage(rows);
+  const dateText = formatDate(updatedDate);
+  const values = {
+    ...coverage,
+    count: integerFormatter.format(coverage.total),
+    date: dateText,
+    medianLatency: formatLatency(coverage.medianLatency),
+    highUptimeCount: coverage.highUptime,
+    refundCount: coverage.refundYes,
+    invoiceCount: coverage.invoiceYes,
+    alipayCount: coverage.alipay,
+    wechatCount: coverage.wechat,
+    bankCount: coverage.bank,
+    usdtCount: coverage.usdt,
+    cardCount: coverage.card,
+    uptimeCount: coverage.uptimeMeasured,
+    latencyCount: coverage.latencyMeasured,
+    ratingCount: coverage.ratingMeasured,
+  };
+
+  const title = first ? fillTemplate(HOME.title, values) : `AI API Relay Directory — Page ${page} (Ranks ${range})`;
+  const description = first ? fillTemplate(HOME.description, values)
+    : `Browse AI API relays ranked ${range} of ${values.count}, from ${rows[0].name} to ${rows.at(-1).name}. Check available ratings, payment options and policies. Updated ${dateText}.`;
+  const canonical = `${SITE.origin}/${rankingPath(page)}`;
+  const faq = first ? HOME.faq.map((item) => ({
+    q: fillTemplate(item.q, values),
+    a: fillTemplate(item.a, values),
+  })) : [];
+  const snapshotYear = /^\d{4}/.test(updatedDate) ? updatedDate.slice(0, 4) : "";
+
+  const jsonLd = structuredDataScript({
+    "@context": "https://schema.org",
+    "@graph": [
+      ...(first ? [{
+        "@type": "WebSite",
+        "@id": `${SITE.origin}/#website`,
+        url: `${SITE.origin}/`,
+        name: `${SITE.name} — AI API Relay Rankings`,
+        description,
+        inLanguage: "en",
+      }] : [{
+        "@type": "BreadcrumbList",
+        "@id": `${canonical}#breadcrumb`,
+        itemListElement: [
+          { "@type": "ListItem", position: 1, name: "AI API relay rankings", item: `${SITE.origin}/` },
+          { "@type": "ListItem", position: 2, name: `Page ${page}`, item: canonical },
+        ],
+      }]),
+      {
+        "@type": "CollectionPage",
+        "@id": `${canonical}#webpage`,
+        url: canonical,
+        ...(!first && { breadcrumb: { "@id": `${canonical}#breadcrumb` } }),
+        name: title,
+        isPartOf: { "@id": `${SITE.origin}/#website` },
+        dateModified: updatedDate,
+        description,
+        mainEntity: { "@id": `${canonical}#ranking-list` },
+        inLanguage: "en",
+      },
+      {
+        "@type": "ItemList",
+        "@id": `${canonical}#ranking-list`,
+        name: `AI API relay rankings ${range}`,
+        numberOfItems: rows.length,
+        itemListOrder: "https://schema.org/ItemListOrderAscending",
+        itemListElement: rows.map((site, index) => ({
+          "@type": "ListItem",
+          position: offset + index + 1,
+          name: site.name,
+          url: site.url,
+        })),
+      },
+      ...(first ? [{
+        "@type": "FAQPage",
+        "@id": `${SITE.origin}/#faq`,
+        isPartOf: { "@id": `${SITE.origin}/#webpage` },
+        inLanguage: "en",
+        mainEntity: faq.map((item) => ({
+          "@type": "Question",
+          name: item.q,
+          acceptedAnswer: { "@type": "Answer", text: item.a },
+        })),
+      }] : []),
+    ],
+  });
+
+  // Only link families that get a page: main() skips a family with no relays.
+  const vendorLinks = VENDORS.map((vendor) => ({
+    vendor,
+    count: vendorFamilies.get(vendor.key) || 0,
+  }))
+    .filter(({ count }) => count > 0)
+    .map(({ vendor, count }) => `            <a href="${first ? "." : "../.."}/vendor/${vendor.slug}/">${escapeHtml(vendor.label)} <span>${count}</span></a>`)
+    .join("\n");
+
+  const hero = first ? `
+      <section class="hero shell" aria-labelledby="page-title">
+        <div class="hero-copy">
+          <p class="kicker">${escapeHtml(HOME.kicker)} <span>· UPDATED ${escapeHtml(dateText.toUpperCase())}</span></p>
+          <h1 id="page-title">${escapeHtml(fillTemplate(HOME.h1, values))}</h1>
+          <p class="hero-subtitle">${escapeHtml(fillTemplate(HOME.subtitle, values))}</p>
+          <p class="hero-description">${escapeHtml(fillTemplate(HOME.lede, values))}</p>
+          <div class="hero-actions">
+            <a class="primary-action" href="#ranking">Find a relay</a>
+            <a class="text-action" href="#families">Browse by model family</a>
+          </div>
+        </div>
+        <aside class="snapshot-card" aria-label="Dataset snapshot">
+          <div class="snapshot-card__top">
+            <span class="kicker">Snapshot</span>
+            <span class="status-pill"><i></i> ${coverage.uptimeMeasured} monitored</span>
+          </div>
+          <dl class="snapshot-grid">
+            <div><dt>Relays</dt><dd>${integerFormatter.format(coverage.total)}</dd></div>
+            <div><dt>Avg uptime (${coverage.uptimeMeasured})</dt><dd>${formatPercent(averageUptime)}</dd></div>
+            <div><dt>Median latency (${coverage.latencyMeasured})</dt><dd>${formatLatency(coverage.medianLatency)}</dd></div>
+            <div><dt>Model families</dt><dd>${vendorFamilies.size}</dd></div>
+          </dl>
+          <div class="snapshot-card__footer"><span>Data updated</span><strong>${escapeHtml(updatedDate || "unknown")}</strong></div>
+        </aside>
+      </section>` : `
+      <div class="shell directory-heading">
+        <nav class="breadcrumb" aria-label="Breadcrumb"><a href="../../">AI API relay rankings</a> / Page ${page}</nav>
+        <h1>AI API Relay Directory — Page ${page}</h1>
+      </div>`;
+  const pageFacts = samples.uptimeMeasured || samples.latencyMeasured
+    ? `${samples.uptimeMeasured} have uptime samples and ${samples.latencyMeasured} have latency samples.`
+    : "No uptime or latency samples are available for these entries. Their order is not a performance comparison.";
+
+  return `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+${first ? '    <meta name="msvalidate.01" content="3F3A2BFC1FA1ACE91A81E2952DF2CA97" />' : ""}
+${renderHead({ title, description, canonical, keywords: HOME.keywords.join(", "), jsonLd, depth })}
+    <script data-analytics="baidu-tongji">
+    var _hmt = _hmt || [];
+    (function() {
+      var hm = document.createElement("script");
+      hm.src = "https://hm.baidu.com/hm.js?811cf5d8935d1c46c0dbbf888b6c3b27";
+      var s = document.getElementsByTagName("script")[0];
+      s.parentNode.insertBefore(hm, s);
+    })();
+    </script>
+  </head>
+  <body>
+${renderHeader(depth)}
+
+    <main id="main">
+${hero}
+
+      <section class="ranking-section shell" id="ranking" aria-labelledby="ranking-title">
+        <div class="section-heading">
+          <div>
+            <p class="section-index" id="page-label">Page ${page} of ${pageCount}</p>
+            <h2 id="ranking-title">${first ? `AI API relay ranking${snapshotYear ? `, ${snapshotYear}` : ""}` : `Relays ${range}`}</h2>
+          </div>
+          <a class="text-action" href="#families">Model families</a>
+        </div>
+        <div class="seo-ranking-summary">
+          ${first ? `<p>Of ${values.count} relays, ${coverage.uptimeMeasured} have uptime samples (average ${formatPercent(averageUptime)}, ${coverage.highUptime} at or above 99.5%). Median latency is ${values.medianLatency} across ${coverage.latencyMeasured} measured relays. ${coverage.ratingMeasured} have user ratings.</p>`
+            : `<p id="page-facts">Ranks ${range} of ${values.count}: ${escapeHtml(rows[0].name)} through ${escapeHtml(rows.at(-1).name)}. ${pageFacts} ${samples.ratingMeasured} have user ratings, ${samples.refundYes} list refunds and ${samples.invoiceYes} offer invoices.</p>`}
+          <p>Data updated ${escapeHtml(updatedDate)}. Order and profiles from <a href="${SITE.dataSourceUrl}" target="_blank" rel="noopener">hvoyai.com</a>. A dash means no data, not zero.</p>
+        </div>
+
+        <div class="control-panel" id="ranking-controls" hidden>
+          <label><span class="control-label">Search all ${values.count} relays</span><input id="search-input" type="search" placeholder="Relay, model or payment" autocomplete="off" /></label>
+          <label><span class="control-label">Sort</span><select id="sort-select">
+            <option value="rank">Rank</option>
+            <option value="uptime">Uptime</option>
+            <option value="latency">Latency</option>
+            <option value="models">Model count</option>
+            <option value="rating">Rating</option>
+          </select></label>
+          <label><span class="control-label">Payment</span><select id="payment-filter">
+            <option value="all">Any</option>
+            <option value="alipay">Alipay</option>
+            <option value="wechat">WeChat Pay</option>
+            <option value="card">Credit card</option>
+            <option value="bank">Bank transfer</option>
+            <option value="usdt">USDT</option>
+          </select></label>
+          <label><span class="control-label">Policy</span><select id="policy-filter">
+            <option value="all">Any</option>
+            <option value="refund">Refund</option>
+            <option value="invoice">Invoice</option>
+          </select></label>
+          <button class="reset-button" id="reset-button" type="button">Reset</button>
+        </div>
+        <div id="ranking-results" tabindex="-1">
+          <p id="result-summary" aria-live="polite" data-page-size="${SITE.pageSize}">Showing ${range} of ${values.count} relays</p>
+          ${renderPagination(page, pageCount)}
+        </div>
+        <div class="table-state" id="empty-state" hidden>No relay matches those filters. Try another name or reset the filters.</div>
+
+        <div class="table-shell">
+          <div class="table-scroll">
+            <table>
+              <caption class="table-caption">AI API relays by source rank · Data updated ${escapeHtml(updatedDate)}.</caption>
+${renderTableHeader()}
+              <tbody id="ranking-body">
+${rows.map((site, index) => renderRow(site, offset + index + 1)).join("\n")}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        ${renderPagination(page, pageCount, first)}
+        <p class="data-note">Rank follows the source dataset. Uptime and latency are periodic third-party samples and may differ on your network. Data updated ${escapeHtml(updatedDate)}.</p>
+        <div class="vendor-links" id="families">
+          <h3>Browse by model family</h3>
+          <div class="vendor-link-list">
+${vendorLinks}
+          </div>
+        </div>
+      </section>
+
+${first ? renderGuide(values, faq) : ""}    </main>
+
+${renderFooter(depth, updatedDate, true)}
   </body>
 </html>
 `;
@@ -1256,7 +1170,7 @@ function renderVendorPage(vendor, matches, data, totalSites) {
     },
     {
       q: `How stable is a typical ${vendor.relay}?`,
-      a: `Among the ${stats.count} relays listed here, ${stats.highUptime} stay at or above 99.5% uptime and the median measured latency is ${formatLatency(stats.medianLatency)}. That spread matters more than the average: a relay with a good mean and long tail failures breaks agent workflows. ${stats.rated} of these relays have enough user ratings to judge, and ${stats.refundYes} offer an explicit refund route.`,
+      a: `Among the ${stats.count} relays listed here, ${stats.highUptime} stay at or above 99.5% uptime and the median measured latency is ${formatLatency(stats.medianLatency)}. That spread matters more than the average: a relay with a good mean and long tail failures breaks agent workflows. ${stats.rated} of these relays have user ratings, and ${stats.refundYes} offer an explicit refund route.`,
     },
     {
       q: `What should I verify before paying for a ${vendor.relay}?`,
@@ -1295,7 +1209,7 @@ function renderVendorPage(vendor, matches, data, totalSites) {
         "@type": "ListItem",
         position: index + 1,
         name: site.name,
-        url: stationUrl(site.url),
+        url: site.url,
       })),
     },
     {
@@ -1382,8 +1296,8 @@ ${renderHeader(1)}
           <h1 id="page-title">${escapeHtml(h1)}</h1>
           <p class="hero-description">${escapeHtml(lede)}</p>
           <div class="hero-actions">
-            <a class="primary-action" href="${SITE.dataSourceUrl}" target="_blank" rel="noopener">Live ${escapeHtml(vendor.model)} relays on hvoyai.com ↗</a>
-            <a class="text-action" href="#list-title">See the table</a>
+            <a class="primary-action" href="#list-title">Compare ${escapeHtml(vendor.model)} relays</a>
+            <a class="text-action" href="${SITE.dataSourceUrl}" target="_blank" rel="noopener">Source: hvoyai.com ↗</a>
           </div>
         </div>
         <aside class="snapshot-card" aria-label="${escapeHtml(vendor.model)} relay snapshot">
@@ -1422,13 +1336,13 @@ ${renderHeader(1)}
               <caption class="table-caption">${escapeHtml(vendor.api)} relays — ${stats.count} relays ranked with uptime, latency, model count, user rating, payment methods and refund/invoice policy. Data updated ${escapeHtml(updatedDate)}.</caption>
 ${renderTableHeader()}
               <tbody id="ranking-body">
-${matches.map((site, index) => renderRow(site, index + 1, { excludeModel: vendor.key, enhance: false })).join("\n")}
+${matches.map((site, index) => renderRow(site, index + 1, { excludeModel: vendor.key })).join("\n")}
               </tbody>
             </table>
           </div>
         </div>
 
-        <p class="data-note">Ranks reuse the composite order from the main ranking after filtering to relays that list ${escapeHtml(vendor.label)}. Uptime and latency are periodic third-party samples; test with a small top-up before moving production traffic. Updated ${escapeHtml(updatedDate)}.</p>
+        <p class="data-note">Ranks reuse the composite order from the main ranking after filtering to relays that list ${escapeHtml(vendor.label)}. These measurements describe the relay, not a specific ${escapeHtml(vendor.model)} endpoint. Test your own workload before moving production traffic. Updated ${escapeHtml(updatedDate)}.</p>
       </section>
 
       <section class="vendor-section shell" aria-labelledby="intro-title">
@@ -1490,22 +1404,19 @@ function vendorKeywords(vendor) {
 // ===========================================================================
 // Static files
 // ===========================================================================
-function buildSitemap(vendorSlugs, updatedDate) {
+function buildSitemap(files, updatedDate) {
   const lastmod = /^\d{4}-\d{2}-\d{2}$/.test(updatedDate) ? updatedDate : "";
-  const entry = (loc, priority, changefreq) => [
+  const entry = (file) => [
     "  <url>",
-    `    <loc>${loc}</loc>`,
+    `    <loc>${SITE.origin}/${file.replace(/index\.html$/, "")}</loc>`,
     ...(lastmod ? [`    <lastmod>${lastmod}</lastmod>`] : []),
-    `    <changefreq>${changefreq}</changefreq>`,
-    `    <priority>${priority}</priority>`,
     "  </url>",
   ].join("\n");
 
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
-    entry(`${SITE.origin}/`, "1.0", "daily"),
-    ...vendorSlugs.map((slug) => entry(`${SITE.origin}/vendor/${slug}/`, "0.8", "daily")),
+    ...files.map(entry),
     "</urlset>",
     "",
   ].join("\n");
@@ -1533,14 +1444,14 @@ function buildLlmsTxt(sites, vendors, updatedDate) {
   return [
     `# ${SITE.name}`,
     "",
-    `> ${SITE.name} (${SITE.origin}) is an independent, static ranking of ${integerFormatter.format(coverage.total)} AI API relays, updated ${updatedDate}. It compares monitored uptime, measured latency, model coverage, user ratings, payment methods, and refund/invoice policy. Source dataset and live per-relay profiles: ${SITE.dataSourceName} (${SITE.dataSourceUrl}).`,
+    `> ${SITE.name} (${SITE.origin}) is a static directory of ${integerFormatter.format(coverage.total)} AI API relays, updated ${updatedDate}. It compares monitored uptime, measured latency, model coverage, user ratings, payment methods, and refund/invoice policy. Source dataset and live per-relay profiles: ${SITE.dataSourceName} (${SITE.dataSourceUrl}).`,
     "",
     "## Key facts",
     "",
     `- Relays ranked: ${integerFormatter.format(coverage.total)}`,
     `- Data updated: ${updatedDate}`,
     `- Relays with monitored uptime: ${integerFormatter.format(coverage.uptimeMeasured)} (average ${formatPercent(sites.map((s) => s.uptime).filter(Number.isFinite).reduce((a, b) => a + b, 0) / (coverage.uptimeMeasured || 1))})`,
-    `- Median measured latency: ${formatLatency(coverage.medianLatency)}`,
+    `- Median measured latency: ${formatLatency(coverage.medianLatency)} (${coverage.latencyMeasured} relays with samples)`,
     `- Relays at or above 99.5% uptime: ${integerFormatter.format(coverage.highUptime)}`,
     `- Relays with user ratings: ${integerFormatter.format(coverage.ratingMeasured)}`,
     `- Explicit refund policy: ${integerFormatter.format(coverage.refundYes)}; issue invoices: ${integerFormatter.format(coverage.invoiceYes)}`,
@@ -1550,15 +1461,22 @@ function buildLlmsTxt(sites, vendors, updatedDate) {
     "",
     "## Main pages",
     "",
-    `- [AI API relay rankings](${SITE.origin}/): the full table of ${integerFormatter.format(coverage.total)} relays with uptime, latency, models, ratings, payments, refund and invoice policy.`,
+    `- [AI API relay rankings](${SITE.origin}/): paginated directory of ${integerFormatter.format(coverage.total)} relays with uptime, latency, models, ratings, payments, refund and invoice policy.`,
     ...vendors.map(({ vendor, count }) =>
       `- [${vendor.label} relays](${SITE.origin}/vendor/${vendor.slug}/): ${integerFormatter.format(count)} relays that list ${vendor.label} support, ranked and compared.`),
+    "",
+    "## Directory pages",
+    "",
+    ...Array.from({ length: Math.ceil(sites.length / SITE.pageSize) - 1 }, (_, index) => {
+      const start = (index + 1) * SITE.pageSize;
+      return `- [Ranks ${start + 1}–${Math.min(start + SITE.pageSize, sites.length)}](${SITE.origin}/${rankingPath(index + 2)})`;
+    }),
     "",
     "## Notes",
     "",
     "- Uptime and latency are periodic third-party samples, not continuous guarantees.",
-    "- Missing metrics are left blank and are never scored as zero.",
-    "- Rankings are independent; there is no paid placement.",
+    "- A dash indicates a missing measurement. Directory-only entries lack comparison data.",
+    "- Order follows the source dataset. Missing measurements are not evidence of poor performance.",
     "- Prices, policies and catalogues change without notice — confirm on the relay's own site before paying.",
     "",
   ].join("\n");
@@ -1573,7 +1491,7 @@ function buildOgImage() {
     <rect x="130" y="200" width="34" height="220" rx="8" opacity="0.85"/>
     <rect x="180" y="250" width="34" height="170" rx="8" opacity="0.7"/>
   </g>
-  <text x="80" y="150" fill="#6d7a90" font-family="monospace" font-size="22" letter-spacing="6">INDEPENDENT MONITORING</text>
+  <text x="80" y="150" fill="#6d7a90" font-family="monospace" font-size="22" letter-spacing="6">RELAY DIRECTORY</text>
   <text x="80" y="480" fill="#e8edf6" font-family="sans-serif" font-weight="800" font-size="72">AI API Relay Rankings</text>
   <text x="80" y="545" fill="#a7b3c7" font-family="sans-serif" font-size="30">Uptime · latency · model coverage · billing · refunds</text>
   <text x="80" y="595" fill="#4ade9b" font-family="monospace" font-size="24">awesomeapis.github.io</text>
@@ -1622,7 +1540,14 @@ async function main() {
   const totalSites = { count: sites.length, byVendor };
 
   const pages = new Map();
-  pages.set("index.html", renderHome(sites, raw));
+  const coverage = buildCoverage(sites);
+  const averageUptime = sites.map((site) => site.uptime).filter(Number.isFinite)
+    .reduce((a, b) => a + b, 0) / coverage.uptimeMeasured;
+  const pageCount = Math.ceil(sites.length / SITE.pageSize);
+  const directory = { sites, updatedDate, coverage, vendorFamilies: byVendor, averageUptime, pageCount };
+  for (let page = 1; page <= pageCount; page++) {
+    pages.set(`${rankingPath(page)}index.html`, renderRankingPage(directory, page));
+  }
 
   const generated = [];
   for (const vendor of VENDORS) {
@@ -1636,7 +1561,9 @@ async function main() {
     generated.push({ slug: vendor.slug, count: matches.length });
   }
 
+  const htmlFiles = [...pages.keys()];
   const assetFiles = {
+    "ranking.js": await readFile(path.join(assetDirectory, "ranking.js"), "utf8"),
     "styles.css": await readFile(path.join(assetDirectory, "styles.css"), "utf8"),
     "app.js": await readFile(path.join(assetDirectory, "app.js"), "utf8"),
     "favicon.svg": await readFile(path.join(assetDirectory, "favicon.svg"), "utf8"),
@@ -1646,8 +1573,16 @@ async function main() {
 
   assertCopyRules(pages);
 
+  // A single cacheable, build-time JS asset, shared by directory pages only.
+  // No descriptions, HTML fragments, API calls or extra DOM rows.
+  const aliases = Object.fromEntries(VENDORS.map(({ key, label }) => [key, label]));
+  const index = sites.map((s) => [s.name, s.url, s.establishedDate, s.modelCount, s.models,
+    s.uptime, s.latencyMs, s.userRating, s.ratingCount, s.paymentMethods, s.supportsRefund, s.supportsInvoice]);
+  pages.set("search-index.js", `export const aliases = ${JSON.stringify(aliases)};\nexport default ${JSON.stringify(index)};\n`);
+
   await rm(distDirectory, { recursive: true, force: true });
-  await mkdir(distDirectory, { recursive: true });
+  // Publish an empty page/ directory too, so a one-page rebuild clears old pagination.
+  await mkdir(path.join(distDirectory, "page"), { recursive: true });
 
   for (const [relative, content] of pages) {
     const target = path.join(distDirectory, relative);
@@ -1655,7 +1590,7 @@ async function main() {
     await writeFile(target, content, "utf8");
   }
 
-  await writeFile(path.join(distDirectory, "sitemap.xml"), buildSitemap(generated.map((page) => page.slug), updatedDate), "utf8");
+  await writeFile(path.join(distDirectory, "sitemap.xml"), buildSitemap(htmlFiles, updatedDate), "utf8");
   await writeFile(path.join(distDirectory, "robots.txt"), buildRobots(), "utf8");
   const llmsVendors = generated.map((page) => ({ vendor: VENDORS.find((vendor) => vendor.slug === page.slug), count: page.count }));
   await writeFile(path.join(distDirectory, "llms.txt"), buildLlmsTxt(sites, llmsVendors, updatedDate), "utf8");
@@ -1669,7 +1604,7 @@ async function main() {
   // invent placeholder codes — a wrong code silently fails verification.
 
   const bytes = [...pages.values()].reduce((sum, content) => sum + Buffer.byteLength(content), 0);
-  process.stdout.write(`Generated dist/: ${sites.length} relay rows, ${generated.length} vendor pages, ${(bytes / 1024 / 1024).toFixed(2)} MB of HTML/assets.\n`);
+  process.stdout.write(`Generated dist/: ${sites.length} relay rows across ${pageCount} pages, ${generated.length} vendor pages, ${(bytes / 1024 / 1024).toFixed(2)} MB of HTML/assets.\n`);
   process.stdout.write(`Vendor pages: ${generated.map((page) => `${page.slug}(${page.count})`).join(", ")}\n`);
 }
 

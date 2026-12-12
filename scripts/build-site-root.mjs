@@ -3,10 +3,10 @@
 // publish it at the REPO ROOT (the repo root is what GitHub Pages serves).
 //
 // Local builds keep working exactly as before:
-//   node scripts/generate-static-page.mjs   # reads reference/data.json, writes dist/
+//   node scripts/generate-static-page.mjs   # reads data/data.json, writes dist/
 //
 // This wrapper is only for the daily job:
-//   1. runs the unchanged generator with SITE_DATA_FILE=data/data.json, so it
+//   1. runs the generator with SITE_DATA_FILE=data/data.json, so it
 //      writes dist/ from the synced copy of the dataset;
 //   2. copies every top-level dist/ entry to the repo root, deleting only the
 //      previous build's copies of those same names.

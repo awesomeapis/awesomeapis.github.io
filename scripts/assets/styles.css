@@ -21,7 +21,8 @@
 
 * { box-sizing: border-box; }
 
-html { scroll-behavior: smooth; }
+html { scroll-behavior: smooth; scroll-padding-top: 80px; }
+[hidden] { display: none !important; }
 
 body {
   margin: 0;
@@ -95,7 +96,7 @@ a:hover { color: var(--accent); }
 .brand-mark span:nth-child(2) { height: 90%; }
 .brand-mark span:nth-child(3) { height: 65%; }
 .site-nav { display: flex; align-items: center; gap: 20px; font-size: 13px; font-family: var(--mono); }
-.site-nav a { color: var(--text-soft); text-decoration: none; }
+.site-nav a { display: inline-flex; align-items: center; min-height: 44px; color: var(--text-soft); text-decoration: none; }
 .site-nav a:hover { color: var(--accent); }
 
 /* Hero */
@@ -278,6 +279,23 @@ a:hover { color: var(--accent); }
   font-size: 14px;
 }
 
+/* Directory pages */
+.directory-heading { padding-top: 32px; }
+.directory-heading h1 { margin: 0; font-size: clamp(1.6rem, 4vw, 2.5rem); line-height: 1.15; }
+#result-summary { font: 14px/1.5 var(--mono); color: var(--text-soft); }
+.pagination {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  margin: 14px 0; font: 13px var(--mono); color: var(--text-soft);
+}
+.pagination a, .pagination button, .pagination [aria-current] {
+  display: inline-grid; place-items: center; min-height: 42px; min-width: 38px; padding: 0 12px;
+  border: 1px solid var(--line); border-radius: 8px; text-decoration: none; color: inherit;
+  background: var(--bg-raised); font: inherit;
+}
+.pagination [aria-current] { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+.pagination a:hover, .pagination button:enabled:hover { border-color: var(--accent); color: var(--accent); cursor: pointer; }
+.pagination button:disabled { opacity: 0.5; }
+
 /* Table */
 .table-shell { border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: var(--bg-raised); }
 .table-scroll { overflow-x: auto; }
@@ -310,6 +328,7 @@ tbody tr { border-bottom: 1px solid var(--line-soft); }
 tbody tr:last-child { border-bottom: 0; }
 tbody tr:hover { background: rgba(74, 222, 155, 0.035); }
 td, tbody th { padding: 12px 14px; vertical-align: top; text-align: left; font-weight: 400; }
+.listing-only { color: var(--text-soft); vertical-align: middle; }
 .rank-cell { width: 58px; }
 .rank-number {
   display: inline-grid; place-items: center;
@@ -507,10 +526,10 @@ td, tbody th { padding: 12px 14px; vertical-align: top; text-align: left; font-w
 /* Mobile: rows become cards. No horizontal-scroll-only tables. */
 @media (max-width: 900px) {
   .hero { grid-template-columns: 1fr; padding-top: 36px; }
-  .explainer-grid { grid-template-columns: 1fr; }
+  .explainer-grid { grid-template-columns: minmax(0, 1fr); }
   .control-panel { grid-template-columns: 1fr 1fr; }
   .control-panel label:first-child { grid-column: 1 / -1; }
-  .reset-button { grid-column: 1 / -1; }
+  .control-panel input, .control-panel select { font-size: 16px; }
   .footer-meta { text-align: left; }
 }
 
@@ -518,6 +537,11 @@ td, tbody th { padding: 12px 14px; vertical-align: top; text-align: left; font-w
   .shell { width: min(var(--shell), 100% - 24px); }
   .site-nav a:first-child { display: none; }
   .table-scroll { overflow: visible; }
+  .site-name, .panel { overflow-wrap: anywhere; }
+  .panel tbody tr { display: block; padding: 10px 0; }
+  .panel td:first-child { white-space: normal; }
+  .table-caption { display: block; }
+  .pagination a, .pagination button, .pagination [aria-current] { padding-inline: 8px; }
   table, thead, tbody, tr, td, tbody th { display: block; width: auto; }
   thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   tbody tr {
@@ -549,6 +573,12 @@ td, tbody th { padding: 12px 14px; vertical-align: top; text-align: left; font-w
   .snapshot-grid dd { font-size: 19px; }
   .control-panel { grid-template-columns: 1fr 1fr; }
   .hero h1 { font-size: clamp(1.65rem, 7vw, 2.2rem); }
+}
+
+@media (max-width: 420px) {
+  .pagination .nearby { display: none; }
+  .pagination { gap: 4px; font-size: 12px; }
+  .pagination a, .pagination button, .pagination [aria-current] { padding-inline: 6px; min-width: 34px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

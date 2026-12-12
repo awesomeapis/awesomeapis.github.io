@@ -6,7 +6,7 @@
     <rect x="130" y="200" width="34" height="220" rx="8" opacity="0.85"/>
     <rect x="180" y="250" width="34" height="170" rx="8" opacity="0.7"/>
   </g>
-  <text x="80" y="150" fill="#6d7a90" font-family="monospace" font-size="22" letter-spacing="6">INDEPENDENT MONITORING</text>
+  <text x="80" y="150" fill="#6d7a90" font-family="monospace" font-size="22" letter-spacing="6">RELAY DIRECTORY</text>
   <text x="80" y="480" fill="#e8edf6" font-family="sans-serif" font-weight="800" font-size="72">AI API Relay Rankings</text>
   <text x="80" y="545" fill="#a7b3c7" font-family="sans-serif" font-size="30">Uptime · latency · model coverage · billing · refunds</text>
   <text x="80" y="595" fill="#4ade9b" font-family="monospace" font-size="24">awesomeapis.github.io</text>

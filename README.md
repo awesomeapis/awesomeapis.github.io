@@ -1,55 +1,45 @@
-# Daily static refresh — repo files
+# Awesome AI API — static directory
 
-These files implement the owner's standing rule: all site data is fetched at
-build time, baked into fully pre-rendered HTML, and refreshed once a day. Pages
-never fetch data at runtime.
+GitHub Pages serves the repository root. Edit `scripts/generate-static-page.mjs`
+or `scripts/assets/`, not the generated HTML, CSS or JS at the root. Node.js 22
+is used in CI. The default snapshot is `data/data.json` (not the older
+`data.json` at the root).
 
-Copy this tree over the repo root (paths are already repo-relative):
+## Local preview
 
-```
-scripts/sync-data.mjs                  new — fetch + validate all data sources into data/
-scripts/build-site-root.mjs            new — build from data/data.json, publish at repo root
-scripts/generate-static-page.mjs       patched — SITE_DATA_FILE env override (default unchanged)
-scripts/verify-build.mjs               patched — SITE_OUT_DIR / SITE_DATA_FILE env overrides
-.github/workflows/daily-update.yml     new — daily cron 03:17 UTC + workflow_dispatch
-NOTES.md                               existing file + new section 6 documenting the pipeline
+```sh
+node scripts/generate-static-page.mjs
+node scripts/verify-build.mjs
+python3 -m http.server 8000 --bind 127.0.0.1 --directory dist
 ```
 
-Do **not** copy `dist/` or change anything else. Local builds keep working
-exactly as before:
+Open http://127.0.0.1:8000/ over HTTP so browser modules work. The generator
+replaces `dist/` on every build. To use a different snapshot, set `SITE_DATA_FILE`
+for both generator and verifier.
 
-```
-node scripts/generate-static-page.mjs   # reads reference/data.json, writes dist/
-node scripts/verify-build.mjs           # verifies dist/
-```
+## Directory and search
 
-## What changed in the two existing scripts
+- `/` is page 1. `/page/2/` onwards are pre-rendered, self-canonical pages with
+  consecutive ranks, HTML links and page-specific ItemLists. The table shows
+  50 entries per page. The homepage alone contains the full guide and FAQ.
+- `vendor/<slug>/` contains the complete filtered list per model family.
+- With JavaScript disabled the full directory is navigable via links. With JS,
+  the directory pages share one cacheable `search-index.js` built from the same
+  snapshot. No runtime API calls or live updates. Search, filters and sorting
+  span the full snapshot, preserve original ranks, and render at most 50 matches
+  at a time. Reset restores the original page. `ranking.js` renders rows at
+  build time and for filtered results.
 
-Only path resolution, with the old defaults preserved:
+## Refresh the published files locally
 
-- `generate-static-page.mjs`
-  ```js
-  const dataPath = process.env.SITE_DATA_FILE
-    ? path.resolve(projectRoot, process.env.SITE_DATA_FILE)
-    : path.join(projectRoot, "reference", "data.json");
-  ```
-- `verify-build.mjs`
-  ```js
-  const distDirectory = path.resolve(projectRoot, process.env.SITE_OUT_DIR || "dist");
-  // and the dataset read uses SITE_DATA_FILE, defaulting to reference/data.json
-  ```
-  When `SITE_OUT_DIR` is the repo root, the file walk is restricted to the
-  published artefacts (`index.html`, `vendor/`, assets, sitemap, robots,
-  `.nojekyll`), so `data/`, `scripts/`, `reference/` and `dist/` are not scanned
-  as pages.
-
-## Testing the sync locally
-
-```
-node scripts/sync-data.mjs --out-dir /tmp/awesomeaiapi-data
+```sh
+# Optional: refresh all upstream snapshots before building
+node scripts/sync-data.mjs
+# Replace generated files at the repository root, including page/ and vendor/
+node scripts/build-site-root.mjs
+SITE_OUT_DIR=. SITE_DATA_FILE=data/data.json node scripts/verify-build.mjs
 ```
 
-It prints a per-file status (`new` / `updated` / `unchanged`), record count and
-size. It exits non-zero and writes nothing if any source returns an HTTP error,
-invalid JSON, or an unexpected shape (for example a `data.json` without a
-`sites` array).
+The daily workflow runs these commands at 03:17 UTC or on manual dispatch.
+It stages the root output, not `dist/`. Owner-supplied verification files are
+not generated. `NOTES.md` records the earlier design and historical baselines.
