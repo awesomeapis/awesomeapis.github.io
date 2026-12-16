@@ -1,0 +1,9 @@
+# API inputs, generated snapshots and temporary downloads
+/data/
+*.json
+*.json.*
+*.jsonl
+*.ndjson
+*.json5
+/dist/
+/search-index.js

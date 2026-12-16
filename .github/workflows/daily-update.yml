@@ -1,0 +1,100 @@
+name: Daily data refresh and Pages deployment
+
+on:
+  schedule:
+    - cron: "49 1,5,9,13 * * *" # 09:49, 13:49, 17:49, 21:49 Asia/Shanghai
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: daily-data-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    if: github.ref == 'refs/heads/main' && github.repository == 'awesomeapis/awesomeapis.github.io'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      snapshot: ${{ steps.snapshot.outputs.date }}
+      count: ${{ steps.snapshot.outputs.count }}
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - name: Check downloads and publication boundaries
+        run: node --test scripts/*.test.mjs
+      - name: Sync data sources into data/
+        env:
+          EXPORT_DATA_API_KEY: ${{ secrets.EXPORT_DATA_API_KEY }}
+        run: node scripts/sync-data.mjs
+
+      - name: Check snapshot date and record expected relay count
+        id: snapshot
+        run: |
+          set -euo pipefail
+          # A fresh deployment may not have a public homepage yet.
+          previous=$(curl -fsSL --max-time 15 "https://awesomeapis.github.io/?check=${GITHUB_RUN_ID}" |
+            grep -oE '<span>Data updated</span><strong>[0-9]{4}-[0-9]{2}-[0-9]{2}' | cut -d '>' -f 4 || true)
+          updated=$(node -p 'require("./data/data.json").updatedDate')
+          if [[ ! "$updated" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ || ( -n "$previous" && "$updated" < "$previous" ) ]]; then
+            echo "::error::Invalid or regressed snapshot date: $updated (previous: $previous)"
+            exit 1
+          fi
+          if [[ "$updated" != "$(date -u +%F)" ]]; then
+            echo "::warning::Upstream snapshot is dated $updated, not today."
+          fi
+          echo "date=$updated" >> "$GITHUB_OUTPUT"
+          node -p '"count=" + require("./data/data.json").sites.length.toLocaleString("en-US")' >> "$GITHUB_OUTPUT"
+
+      - name: Build and verify the allowlisted dist tree
+        run: node scripts/build-site-root.mjs
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+          include-hidden-files: true
+
+  deploy:
+    needs: refresh
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy verified snapshot to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
+
+      - name: Verify live homepage date and relay count
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+          SNAPSHOT: ${{ needs.refresh.outputs.snapshot }}
+          COUNT: ${{ needs.refresh.outputs.count }}
+        run: |
+          set -euo pipefail
+          for attempt in {1..12}; do
+            if curl -fsSL --max-time 15 "${PAGE_URL%/}/?check=${GITHUB_RUN_ID}-${attempt}" -o homepage.html &&
+               grep -Fq "<span>Data updated</span><strong>${SNAPSHOT}</strong>" homepage.html &&
+               grep -Fq "<dt>Relays</dt><dd>${COUNT}</dd>" homepage.html; then
+              echo "Verified ${PAGE_URL}: ${SNAPSHOT}, ${COUNT} relays."
+              exit 0
+            fi
+            if (( attempt < 12 )); then sleep 15; fi
+          done
+          echo "::error::Live homepage does not show ${SNAPSHOT} and ${COUNT} relays."
+          exit 1
